@@ -1,0 +1,48 @@
+{
+  "deploy_gas": 1110607,
+  "by_legs": {
+    "1": {
+      "n": 35,
+      "book": 133797.88571428572,
+      "confirm": 47140,
+      "settle": 57181,
+      "total": 238118.88571428572
+    },
+    "2": {
+      "n": 39,
+      "book": 181826.35897435897,
+      "confirm": 47146,
+      "settle": 69840.38461538461,
+      "total": 345958.7435897436
+    },
+    "3": {
+      "n": 36,
+      "book": 229676.66666666666,
+      "confirm": 47147.666666666664,
+      "settle": 82544.66666666667,
+      "total": 453664.3333333333
+    },
+    "4": {
+      "n": 23,
+      "book": 277302.9130434783,
+      "confirm": 47149,
+      "settle": 93731.39130434782,
+      "total": 559630.304347826
+    }
+  },
+  "conformance": {
+    "trips": 200,
+    "balance_mismatches": 0,
+    "audit_head_equal": true,
+    "audit_length_equal": true,
+    "audit_length": 1241
+  },
+  "failed_trip_settle_mean": 88550.13432835821,
+  "gas_model": {
+    "book_base": 86040.85428864924,
+    "book_per_leg": 47849.99162814584,
+    "confirm": 47147.33793103448,
+    "settle_base": 45139.33020030818,
+    "settle_per_leg": 12297.153620955301
+  }
+}

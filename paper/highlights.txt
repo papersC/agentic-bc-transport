@@ -1,0 +1,5 @@
+Agents negotiate multi-modal trips inside a regulator-set price band
+Solidity escrow settles all legs atomically with a hash-chained audit trail
+Negotiation lifts MaaS uptake 13.5 points; welfare gain fades at high demand
+On-chain settlement cuts operator payment delay from 63.4 h to 0.1 h
+Open Dubai-style agent-based model, contract, tests and reproduction scripts

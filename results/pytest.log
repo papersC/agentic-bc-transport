@@ -1,0 +1,9 @@
+.......                                                                  [100%]
+=============================== warnings summary ===============================
+tests/test_evm_conformance.py:7
+  /workspace/papers/agentic-bc-transport/code/tests/test_evm_conformance.py:7: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+7 passed, 1 warning in 31.35s
+<sys>:0: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/.solcx-lock-0.8.24' mode='w' encoding='UTF-8'>

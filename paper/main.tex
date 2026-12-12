@@ -1,0 +1,380 @@
+%% Target journal: Transportation Research Part C: Emerging Technologies (Elsevier, Q1).
+%% Rationale: TR-C publishes agent-based MaaS models, mechanism design for mobility markets and
+%% blockchain/data-market work in transport (e.g., Lopez & Farooq 2020). Alternative: IEEE T-ITS
+%% (would require conversion to IEEEtran). Template: elsarticle (review, 1p, authoryear).
+\documentclass[preprint,12pt,authoryear]{elsarticle}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\journal{Transportation Research Part C: Emerging Technologies}
+
+\setlength{\emergencystretch}{2em}
+\begin{document}
+\begin{frontmatter}
+\title{Agentic Mobility-as-a-Service with Atomic On-Chain Settlement: An Agent-Based Evaluation for Dubai}
+
+\author[hct]{Khaled Almi'ani\corref{cor1}}
+\ead{kalmiani@hct.ac.ae}
+\cortext[cor1]{Corresponding author.}
+%% Co-authors can be added here, e.g. \author[aff2]{Name Surname} with \affiliation[aff2]{...}
+\affiliation[hct]{organization={Faculty of Computer Information Science, Higher Colleges of Technology},
+            addressline={P.O. Box 1626},
+            city={Fujairah},
+            country={United Arab Emirates}}
+
+\begin{highlights}
+\item Agents negotiate multi-modal trips inside a regulator-set price band
+\item Solidity escrow settles all legs atomically with a hash-chained audit trail
+\item Negotiation lifts MaaS uptake 13.5 points; welfare gain fades at high demand
+\item On-chain settlement cuts operator payment delay from 63.4 h to 0.1 h
+\item Open Dubai-style agent-based model, contract, tests and reproduction scripts
+\end{highlights}
+
+\begin{abstract}
+Mobility-as-a-Service (MaaS) promises to bundle metro, bus, taxi, micromobility and ferry legs into one journey, but in practice it is held back by two coordination problems: who sets the price of a multi-operator bundle, and how the fare is split, settled and audited among operators that do not fully trust each other. This paper studies both problems together for Dubai, whose Roads and Transport Authority (RTA) has committed to making a quarter of all trips autonomous by 2030 and has announced plans to deploy agentic AI across its operations. We propose an architecture in which traveller agents and operator agents negotiate itineraries across metro, bus, taxi, e-scooter and abra (traditional creek boat) services under a regulator-set price band, and a permissioned Ethereum-Virtual-Machine (EVM) smart contract escrows the fare, pays every delivered leg, refunds and compensates failed legs in one atomic transaction, and maintains a tamper-evident hash-chained audit trail. We implement the contract in Solidity, test it on an in-process EVM, and verify that a Python model of the contract reproduces its balances and audit hash exactly on 200 randomised trips. We then embed the contract model in an agent-based simulation of a stylised twelve-zone Dubai network during a four-hour morning peak and compare four institutional designs under common random numbers over 20 seeds: posted fares with first-come-first-served choice (B0), a full-information central broker (B1), agentic negotiation with conventional clearing-house settlement (A1), and agentic negotiation with on-chain settlement (P). With the illustrative parameters used, negotiation raised the MaaS share of trips from 48.3\% (B0) to 61.8\%, raised welfare per trip by 0.39~AED (95\% CI $\pm$0.04) and operator profit by 352~AED per peak period ($\pm$94), while the central broker changed outcomes by less than 0.5\%. The welfare advantage of negotiation shrank as demand grew and reversed at 1.4 times base demand, where the central broker performed best; load-dependent quoting without bargaining delivered about a third of the uptake gain and most of the welfare gain. On-chain settlement left mobility outcomes unchanged by construction but reduced mean revenue finality from 63.4~h to 0.11~h, refund latency from 63.4~h to 0.50~h and funds in transit by over 99\%, at a measured cost of about 280 thousand gas per trip. We discuss what these results do and do not imply for deployment in Dubai, including regulation, privacy under UAE data-protection law, and throughput. All code, contracts and data are released.
+\end{abstract}
+
+\begin{keyword}
+Mobility-as-a-Service \sep agentic AI \sep multi-agent negotiation \sep blockchain \sep smart contracts \sep fare settlement \sep agent-based simulation \sep Dubai
+\end{keyword}
+\end{frontmatter}
+
+%% ===================================================================
+\section{Introduction}\label{sec:intro}
+
+Mobility-as-a-Service (MaaS) describes the integration of several transport services into a single, on-demand offer that a traveller can plan, book and pay for through one interface \citep{jittrapirom2017,kamargianni2016,utriainen2018}. A decade of research has clarified what MaaS could deliver, including lower car dependence, better use of public transport and new bundled products \citep{smith2018,matyas2019,ho2018,reck2020}, and also why it has been hard to deliver. Two recurring obstacles are institutional rather than technical. First, the price of a multi-operator journey is either fixed by a dominant integrator or obtained by adding up posted fares, which leaves little room to use idle capacity or to reward operators that absorb peak demand \citep{hensher2017,wong2020,pantelidis2020}. Second, revenue must be split and settled across public and private operators that do not share a ledger, which creates clearing delays, reconciliation work and disputes over who failed to deliver a leg \citep{sochor2018,pangbourne2020,hensher2021}.
+
+Two technology trends make it worth revisiting both obstacles together. The first is the rise of \emph{agentic} AI: software agents, increasingly built around large language models (LLMs), that can plan, call tools and negotiate on behalf of a principal \citep{wang2024,xi2025,yao2023react,park2023}. Automated negotiation between software agents has a long history \citep{faratin1998,jennings2001}, and agentic systems now make it plausible that a traveller's phone and an operator's dispatch system could negotiate a trip in real time. The second is the maturing of permissioned blockchains and smart contracts, which allow independent organisations to share one append-only record of who owes whom, enforced by code rather than by a trusted clearing house \citep{szabo1997,wood2014yellow,androulaki2018,casino2019}. Blockchain has been proposed for intelligent transportation \citep{yuan2016,astarita2020}, mobility data markets \citep{lopez2020} and ride-sharing payments \citep{baza2019}, and for government information sharing more broadly \citep{olnes2017,atzori2017}.
+
+Dubai is an unusually good test case for combining the two. Its Roads and Transport Authority (RTA) runs metro, bus, marine (including the traditional abra boats across Dubai Creek), taxi and shared-mobility services, and reported 747.1 million riders across public transport, shared mobility and taxis in 2024, with average daily ridership above two million \citep{wam2025ridership}. The Dubai Autonomous Transportation Strategy targets 25\% of all trips being driverless by 2030 \citep{rtaSDT}, robotaxi services are in operation with several operators \citep{rtaRobotaxi2026}, and RTA's Director General has stated the aim of deploying agentic AI across 50\% of RTA's operations and services by the end of 2027, as part of an updated AI strategy launched in November 2026 \citep{rtaGITEX2026,khaleejAI2026}. Dubai also has a government blockchain strategy \citep{digitaldubaiBC}. In such a setting, a growing share of trips will be served by fleets that are themselves software-controlled, and the question of how autonomous agents should price and settle shared journeys becomes practical rather than speculative.
+
+\paragraph{Research gap} The MaaS literature has studied bundle design and willingness to pay \citep{ho2018,matyas2019,reck2020}, two-sided market dynamics \citep{djavadian2017}, stable assignment between users and operators \citep{rasulkhani2019,pantelidis2020} and welfare effects \citep{becker2020}. The blockchain-in-transport literature has proposed architectures and data markets \citep{yuan2016,astarita2020,lopez2020,pournader2020}. To our knowledge, no study has (i) combined agent-level price negotiation for multi-operator MaaS journeys with (ii) an executable smart contract for atomic multi-leg settlement and (iii) evaluated both against centralised baselines in one agent-based model under common random numbers, so that the effect of the pricing institution can be separated from the effect of the settlement institution. This separation matters for policy: a regulator may want negotiated pricing without a blockchain, or a shared ledger without negotiated pricing.
+
+\paragraph{Contributions} This paper makes four contributions.
+\begin{enumerate}
+\item An architecture for \emph{agentic MaaS} in which traveller and operator agents negotiate multi-leg itineraries inside a regulator-set price band, and a permissioned EVM smart contract escrows the fare and settles all legs atomically with a hash-chained audit trail (Section~\ref{sec:system}).
+\item A Solidity implementation of the settlement contract, tested on an in-process EVM, with gas measured per operation and an exact conformance check against a Python model of the same contract (Section~\ref{sec:design}).
+\item An open agent-based model of a stylised Dubai network with five modes, capacity constraints, road congestion and leg failures, used to compare four institutional designs (posted/FCFS, central broker, agentic with clearing house, agentic on-chain) over 20 seeds with paired confidence intervals, plus sensitivity to demand, negotiation design and failure rates (Sections~\ref{sec:setup}--\ref{sec:results}).
+\item A discussion of deployment in Dubai, covering regulation of agent-negotiated fares, privacy under UAE data-protection law, scalability and governance, together with an explicit list of what must be calibrated before any result can be read as a forecast (Sections~\ref{sec:discussion}--\ref{sec:limits}).
+\end{enumerate}
+
+The rest of the paper is organised as follows. Section~\ref{sec:related} reviews related work. Section~\ref{sec:system} presents the system model and architecture. Section~\ref{sec:design} details agent and contract design. Section~\ref{sec:setup} describes the experimental setup and Section~\ref{sec:results} the results. Section~\ref{sec:discussion} discusses deployment in Dubai, Section~\ref{sec:limits} sets out limitations, and Section~\ref{sec:conclusion} concludes.
+
+%% ===================================================================
+\section{Related work}\label{sec:related}
+
+\subsection{Mobility-as-a-Service: concepts, markets and governance}
+Early reviews defined MaaS as the integration of planning, booking, ticketing and payment across modes, and proposed levels of integration from information-only to full societal-goal integration \citep{kamargianni2016,jittrapirom2017,sochor2018}. A review of scientific publications noted that most early work was conceptual and that business models and governance remained open \citep{utriainen2018}. Scenario analyses showed that MaaS may strengthen or weaken public transport depending on who acts as integrator \citep{smith2018}, and that contracts between authorities and bus operators may need to change in a MaaS regime \citep{hensher2017}. \citet{wong2020} charted the future context of MaaS, emphasising the role of brokers and the risk of platform dominance, while \citet{pangbourne2020} questioned whether MaaS would serve societal goals without strong governance. \citet{hensher2021} later asked whether MaaS was ``going somewhere or nowhere'', pointing to slow commercial uptake.
+
+On the demand side, stated-choice studies estimated willingness to pay for bundles \citep{ho2018}, examined bundles as mobility-management tools \citep{matyas2019} and analysed bundle design \citep{reck2020}. \citet{becker2020} assessed welfare impacts of shared mobility and MaaS in an agent-based model. On the market side, \citet{djavadian2017} modelled a two-sided flexible transport market with an agent-based day-to-day adjustment process, \citet{rasulkhani2019} formulated route-cost assignment with joint user and operator behaviour as a many-to-one stable matching game, and \citet{pantelidis2020} extended this to a many-to-many assignment game for collaborative MaaS platforms, in which operators share revenue from joint itineraries. Our work is closest to this last strand, but replaces the centralised stable-outcome computation with decentralised bilateral negotiation and adds an executable settlement layer.
+
+\subsection{Agent-based modelling in transport}
+Agent-based models (ABMs) represent individual decision makers and their interactions \citep{bonabeau2002}. In transport they range from large-scale activity-based simulators such as MATSim \citep{horni2016} to stylised models for mechanism comparison; reviews describe both their promise and the difficulty of validating them \citep{bazzan2014,kagho2020}. The ODD protocol provides a standard for describing such models \citep{grimm2020}, and we follow its structure in Section~\ref{sec:setup}. A recurring methodological point, which also motivates our design, is that when two institutional designs are compared, all non-institutional aspects (network, demand, agent attributes, random draws) should be held identical so that differences can be attributed to the institution. We implement this through common random numbers. Route choice and congestion follow standard formulations \citep{wardrop1952,train2009}, and our assumptions about autonomous fleets are informed by \citet{fagnant2015}.
+
+\subsection{Automated negotiation and agentic AI}
+The theory of bargaining goes back to \citet{rubinstein1982}, whose alternating-offers model shows how patience shapes the division of surplus; \citet{myerson1983} showed that no bilateral trading mechanism can be simultaneously efficient, incentive-compatible, individually rational and budget-balanced under private information, which bounds what any negotiation protocol can achieve. In multi-agent systems, \citet{wooldridge1995} set out the foundations of intelligent agents, \citet{faratin1998} introduced the time-dependent and resource-dependent negotiation decision functions that we adapt, and \citet{jennings2001} surveyed automated negotiation. More recently, LLM-based agents have been surveyed by \citet{wang2024} and \citet{xi2025}; ReAct-style reasoning and acting \citep{yao2023react} and generative agents \citep{park2023} show that LLMs can plan and interact, and \citet{horton2023} explores LLMs as simulated economic agents. These systems are stochastic and can be costly to run, so we treat the LLM as an optional policy behind a deterministic interface and run all reported experiments with heuristic agents (Section~\ref{sec:design}).
+
+\subsection{Blockchain and smart contracts in transport and government}
+Blockchains provide an append-only ledger replicated across parties \citep{nakamoto2008}; Ethereum generalised this to programmable smart contracts \citep{wood2014yellow}, an idea anticipated by \citet{szabo1997}. Permissioned platforms such as Hyperledger Fabric \citep{androulaki2018} and EVM clients with Byzantine-fault-tolerant consensus \citep{besu,castro2002,lamport1982} target consortia of known organisations, which matches a transport authority and licensed operators. Surveys catalogue applications \citep{casino2019,zheng2018} and performance limits \citep{croman2016,dinh2017}. Smart contracts have well-documented security pitfalls \citep{luu2016,atzei2017}, which shaped our contract design. Atomic cross-chain swaps \citep{herlihy2018} show how multi-party transfers can be made all-or-nothing; we use a simpler single-chain escrow.
+
+In transport, \citet{yuan2016} proposed a blockchain-based ITS architecture, \citet{astarita2020} reviewed blockchain systems in transportation, \citet{pournader2020} reviewed supply-chain, transport and logistics uses, \citet{lopez2020} designed a multi-layered blockchain framework for smart-mobility data markets, and \citet{baza2019} built privacy-preserving ride sharing with fair payment on a public blockchain. In government, \citet{olnes2017} analysed benefits and implications of distributed ledgers for information sharing and \citet{atzori2017} discussed decentralised governance. Privacy and data-protection concerns are reviewed by \citet{bernabe2019} and, for EU law, by \citet{finck2018}. None of these works couples a settlement contract to negotiated multi-operator MaaS pricing and evaluates both in one simulation.
+
+%% ===================================================================
+\section{System model and architecture}\label{sec:system}
+
+\subsection{Actors}
+We consider five classes of actors (Fig.~\ref{fig:arch}). \emph{Travellers} want to move from an origin to a destination at a given time and are represented by traveller agents running on their devices or in a MaaS app. \emph{Operators} run one mode each: metro, bus, taxi (including future robotaxis), dockless e-scooters and abra. Each operator is represented by an operator agent connected to its dispatch and capacity systems. The \emph{regulator} (in Dubai, RTA) admits operators, sets fare bands, and runs the fiat on- and off-ramp to the ledger. The \emph{platform} (MaaS integrator) hosts the agent marketplace and earns a fee. A permissioned \emph{ledger} is run by validator nodes operated by the regulator, the platform and the operators.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=6mm and 10mm,
+  box/.style={draw, rounded corners, align=center, font=\small, minimum height=9mm, inner sep=3pt},
+  agent/.style={box, fill=blue!8},
+  chain/.style={box, fill=orange!12},
+  reg/.style={box, fill=green!10},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  darr/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, thick, dashed}]
+\node[agent] (trav) {Traveller agent\\(utility, VOT, budget)};
+\node[box, below=of trav] (app) {MaaS app / wallet};
+\node[box, right=22mm of trav, fill=gray!8, minimum width=34mm] (mkt) {Agent marketplace\\(RFQ, quotes, bounded\\negotiation in price band)};
+\node[agent, right=22mm of mkt, yshift=20mm] (m) {Metro agent};
+\node[agent, below=2mm of m] (b) {Bus agent};
+\node[agent, below=2mm of b] (t) {Taxi / robotaxi agent};
+\node[agent, below=2mm of t] (s) {E-scooter agent};
+\node[agent, below=2mm of s] (a) {Abra agent};
+\node[chain, below=34mm of mkt, minimum width=60mm] (sc) {MaaSSettlement contract\\ \texttt{bookTrip} $\rightarrow$ \texttt{confirmLeg}$\times L$ $\rightarrow$ \texttt{settle} (atomic)\\ escrow $\cdot$ revenue split $\cdot$ refund + bond penalty $\cdot$ audit hash chain};
+\node[chain, below=6mm of sc, minimum width=60mm] (ledger) {Permissioned EVM ledger (BFT validators:\\ regulator, platform, operators)};
+\node[reg, left=12mm of ledger] (rta) {Regulator (RTA)\\fare band, admission,\\on/off-ramp, audit};
+\draw[darr] (trav) -- node[above, font=\scriptsize]{RFQ / bids} (mkt);
+\foreach \x in {m,b,t,s,a} \draw[darr] (mkt.east) -- (\x.west);
+\draw[arr] (trav) -- (app);
+\draw[arr] (app) |- node[pos=0.75, above, font=\scriptsize]{escrow fare} (sc.west);
+\draw[arr] (a.south) |- node[pos=0.7, above, font=\scriptsize]{confirm legs} (sc.east);
+\draw[arr] (sc) -- (ledger);
+\draw[arr] (rta) -- (ledger);
+\draw[arr, dotted] (rta.west) -- ++(-4mm,0) |- node[pos=0.25, left, font=\scriptsize, align=right]{price band\\$[\underline{p}_m,\overline{p}_m]$} (trav.west);
+\end{tikzpicture}}
+\caption{Architecture of agentic MaaS with atomic on-chain settlement. Traveller and operator agents negotiate within a regulator-set price band; the agreed per-leg prices are escrowed in a smart contract, operators confirm delivered legs, and a single \texttt{settle} transaction pays, refunds and compensates all legs and extends a tamper-evident audit chain.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Trip lifecycle}
+A trip proceeds in five steps. (1) The traveller agent issues a request for quotes (RFQ) with origin, destination and departure time. (2) For each candidate itinerary, each operator agent on that itinerary returns a per-leg quote that depends on its current load, bounded by the regulator's band. (3) The traveller agent ranks itineraries by quoted generalised cost and negotiates on the best ones for at most $R$ rounds. (4) On agreement, the traveller's wallet calls \texttt{bookTrip}, escrowing the agreed per-leg amounts. (5) As each leg is delivered, its operator calls \texttt{confirmLeg}; when all legs are confirmed, or a deadline passes, anyone may call \texttt{settle}, which in one transaction pays confirmed legs (minus a platform fee), refunds unconfirmed legs, compensates the traveller from the failing operator's bond, and extends the audit chain.
+
+\subsection{Design goals and threat model}
+The settlement layer must satisfy four properties. \emph{Conservation}: value is neither created nor destroyed by booking and settlement. \emph{Atomicity}: a trip's escrow is distributed in a single transaction, so there is no state in which some operators have been paid and others' refunds are pending. \emph{Accountability}: only the operator of a leg can confirm it, and an operator that fails to deliver pays a bounded penalty from a bond it posted in advance. \emph{Auditability}: the regulator or any validator can recompute the audit hash from emitted events and detect any tampering. We assume a permissioned setting with known validators running a BFT protocol \citep{castro2002,besu}, so that finality is reached in one block. We do not defend against collusion between a traveller and an operator to confirm undelivered legs; this requires an external evidence source (for example, Nol tap data or vehicle telemetry) and is discussed in Section~\ref{sec:discussion}.
+
+%% ===================================================================
+\section{Agent and contract design}\label{sec:design}
+
+\subsection{Traveller agents}
+Traveller $i$ has a value of time $\nu_i$ (AED/min), a car-availability indicator and an origin--destination pair. For an itinerary $k$ with legs $\ell\in k$, in-vehicle time $t^{\mathrm{iv}}_\ell$, waiting time $t^{\mathrm{w}}_\ell$ and walking time $t^{\mathrm{wk}}_\ell$, the non-monetary cost is
+\begin{equation}
+T_{ik} = \nu_i \Big( \sum_{\ell\in k} t^{\mathrm{iv}}_\ell + 1.5\, t^{\mathrm{w}}_\ell + 2.0\, t^{\mathrm{wk}}_\ell + 5\,(|k|-1) \Big),
+\end{equation}
+where the weights on waiting and walking and the five-minute-equivalent transfer penalty follow common practice in discrete-choice modelling \citep{train2009}; they are illustrative and must be estimated for Dubai. The generalised cost of itinerary $k$ at total price $P_k$ is $G_{ik}=P_k+T_{ik}$. Each traveller has an outside option with cost $O_i$: driving (fuel, toll, parking and congested time) if a car is available, or a high cost of forgoing or arranging the trip otherwise. The traveller's willingness to pay for itinerary $k$ is $W_{ik} = O_i - T_{ik}$, which is private.
+
+\subsection{Operator agents}
+Operator agent $m$ has a posted fare $\bar p_{m\ell}$ for leg $\ell$, a floor $\underline{p}_{m\ell}=\phi_m \bar p_{m\ell}$ and a cap $\overline{p}_{m\ell}=c\,\bar p_{m\ell}$, where the cap multiplier $c$ is set by the regulator and $\phi_m$ reflects the operator's minimum acceptable price (Table~\ref{tab:params}). Its quote depends on the utilisation $u_\ell\in[0,1]$ of the most loaded resource the leg uses (metro segment, bus boarding capacity, taxi fleet, scooter stock or abra capacity) at the relevant time step:
+\begin{equation}
+q_{m\ell} = \min\big\{\overline{p}_{m\ell},\ \max\{\underline{p}_{m\ell},\ \bar p_{m\ell}\,(1+\kappa\,(u_\ell-u^\ast))\}\big\},
+\end{equation}
+so operators discount when idle and surcharge, up to the cap, when busy. The abra fare is fixed ($\underline{p}=\overline{p}=\bar p$), reflecting a public service with a nominal fare.
+
+\subsection{Negotiation protocol}
+Negotiation is a bounded alternating-concession protocol adapted from the time- and resource-dependent tactics of \citet{faratin1998} (Algorithm~\ref{alg:neg}). If the sum of initial quotes is within the traveller's willingness to pay, the trip is accepted at quoted prices. Otherwise, at round $r=1,\dots,R$, each operator's ask moves from its quote toward its floor following
+\begin{equation}
+a_{m\ell}(r) = \underline{p}_{m\ell} + (q_{m\ell}-\underline{p}_{m\ell}) \big(1 - (r/R)^{1/\beta_{m\ell}}\big), \qquad \beta_{m\ell}=0.5+2(1-u_\ell),
+\end{equation}
+so idle operators concede quickly (conceder, $\beta>1$) and busy operators slowly (Boulware, $\beta<1$). The traveller's bid rises as $b(r)=W_{ik}(0.85+0.15\,r/R)$. Agreement occurs at the first round where $\sum_\ell a_{m\ell}(r)\le b(r)$, at price $\sum_\ell a_{m\ell}(r)$; each operator receives its own ask, so the revenue share of each leg is determined by its own concession and never falls below its floor. If no agreement is reached, the traveller tries the next itinerary (up to three) and otherwise takes the outside option. The protocol deliberately reveals neither the traveller's willingness to pay nor operators' floors; by \citet{myerson1983}, some efficient trades will be lost, and the design trades efficiency for simplicity and privacy.
+
+\begin{algorithm}[t]
+\caption{Traveller-side negotiation for one trip request}\label{alg:neg}
+\begin{algorithmic}[1]
+\State $\mathcal{K}\gets$ feasible itineraries, ranked by $\sum_\ell q_{m\ell} + T_{ik}$
+\For{$k$ in the first three of $\mathcal{K}$}
+  \State $W\gets O_i - T_{ik}$; \textbf{if} $W\le\sum_\ell \underline{p}_{m\ell}$ \textbf{continue}
+  \If{$\sum_\ell q_{m\ell}\le W$} \Return $(k,\ \{q_{m\ell}\})$ \EndIf
+  \For{$r=1$ to $R$}
+     \State operators send asks $a_{m\ell}(r)$; traveller sends bid $b(r)$
+     \If{$\sum_\ell a_{m\ell}(r)\le b(r)$} \Return $(k,\ \{a_{m\ell}(r)\})$ \EndIf
+  \EndFor
+\EndFor
+\State \Return outside option
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Optional LLM policy}
+The code includes an optional traveller policy that sends the itinerary menu to an OpenAI-compatible endpoint and asks for an index, with deterministic fallback. It is only active when an environment variable points to a (local) endpoint. It was \emph{not} used for any reported experiment; all results use the heuristic agents above so that they are deterministic given a seed and require no paid API.
+
+\subsection{Settlement contract}
+The \texttt{MaaSSettlement} contract (Solidity 0.8.24 \citep{solidity2024}, MIT licence) keeps internal balances in units of a tokenised dirham (1 unit = 1 fils), performance bonds for operators, a table of trips and legs, and an audit head $h$. Its interface is:
+\begin{itemize}
+\item \texttt{registerOperator(op)} and \texttt{credit(account, x)}: regulator only (admission and fiat on-ramp);
+\item \texttt{postBond(x)}: an operator moves part of its balance into a bond;
+\item \texttt{bookTrip(id, ops[], amounts[], deadline)}: the traveller escrows $\sum$ amounts for up to eight legs;
+\item \texttt{confirmLeg(id, i)}: only the operator of leg $i$ can confirm it, once;
+\item \texttt{settle(id)}: callable by anyone once all legs are confirmed or the deadline has passed; pays each confirmed leg its amount minus a platform fee (1\% in our experiments), refunds each unconfirmed leg and transfers a penalty of 20\% of that leg's value (capped by the bond) from the failing operator's bond to the traveller;
+\item \texttt{withdraw(x)}: off-ramp.
+\end{itemize}
+Every state change updates $h\leftarrow \mathrm{keccak256}(\mathrm{abi.encode}(h, \mathit{id}, \mathit{action}, \mathit{who}, x))$, so the full history can be recomputed from events and compared with the on-chain head. The contract uses custom errors, checks-effects ordering and Solidity~0.8 overflow checks; it makes no external calls during settlement, which removes the re-entrancy class of attacks discussed by \citet{luu2016} and \citet{atzei2017}. Settlement is atomic because all transfers of a trip occur inside one transaction that either completes or reverts.
+
+\subsection{Python model and conformance}
+For speed, the simulator uses \texttt{PyMaaSSettlement}, a line-by-line Python model of the contract with the same revert conditions, integer arithmetic and audit hash (computed with the same ABI encoding and keccak256). A benchmark script compiles the contract with solc 0.8.24, deploys it on an in-process EVM (py-evm via eth-tester), and executes 200 randomised trips with one to four legs, of which about 15\% of legs fail, on both the EVM and the Python model. All 12 account balances and bonds matched exactly, and the on-chain audit head and audit length (1,241 entries) were identical to the Python model's. Unit tests additionally check conservation over 300 random trips, refund and penalty arithmetic, rejection of premature and double settlement, and access control.
+
+%% ===================================================================
+\section{Experimental setup}\label{sec:setup}
+
+We describe the model following the ODD structure \citep{grimm2020} in condensed form.
+
+\paragraph{Purpose} To compare pricing institutions (posted fares vs.\ negotiation) and settlement institutions (clearing house vs.\ smart contract) for multi-operator MaaS, holding everything else equal.
+
+\paragraph{Entities and space} A stylised network of twelve zones named after Dubai districts (DXB Airport, Deira, Bur Dubai, Downtown, Business Bay, DIFC, Al Quoz, Al Barsha, Internet City, Marina/JLT, Mirdif, Al Qusais), with planar coordinates chosen to preserve the coastal corridor shape and the Creek separating the Deira side from the Bur Dubai side. Coordinates are illustrative, not surveyed. Road distance is 1.3 times the straight-line distance, plus 2~km for crossing the Creek. A Red line connects ten zones in corridor order and a Green line connects Al Qusais, Deira and Bur Dubai, with transfers at Deira (Union) and Bur Dubai (BurJuman), the two interchange stations of the real network \citep{wam2025ridership}. Buses serve every origin--destination pair in mixed traffic; taxis serve any pair; e-scooters serve first- and last-mile legs to metro stations; abras cross the Creek between Deira and Bur Dubai.
+
+\paragraph{Time and demand} The simulation covers a four-hour morning peak (06:00--10:00) in 24 ten-minute steps. In the base case 6,000 trip requests are generated per run. Origins follow production weights, destinations a gravity model with attraction weights and exponential distance decay (12~km scale), and departure steps a Gaussian peak centred at 08:00. Income groups (35/45/20\%) determine value of time (25/50/110 AED/h, lognormal noise with $\sigma=0.3$) and car availability (35/65/90\%). Access distance to a metro station is uniform on 0.3--2.5~km and to a bus stop on 0.1--0.8~km. All of these values are illustrative assumptions (Table~\ref{tab:params}).
+
+\paragraph{Supply and congestion} Capacities per ten-minute step are 45 riders per metro segment and direction, 12 bus boardings per origin zone, a fleet of 200 taxis (busy for the trip duration), 10 scooters per zone and 15 abra seats per direction. These are scaled-down synthetic units chosen so that capacity binds at the peak; they are not RTA figures. Taxi and bus times follow a BPR-type function $t=t_0(1+0.15\,(V/C)^4)$ with background volume-to-capacity rising from 0.55 to 1.0 at 08:00 plus the MaaS taxi load. Posted fares are illustrative: metro $3+0.30$~AED/km capped at 7.5; bus $3+0.15$/km capped at 7.5; taxi $\max(12, 5+2$/km$)$; scooter $3+0.6$/min; abra 1~AED. Real RTA tariffs differ in structure (for example, zone-based Nol fares) and must replace these before any policy reading.
+
+\paragraph{Failures} Each booked leg fails with probability 0.2\% (metro), 1\% (bus), 3\% (taxi), 5\% (scooter) or 0.5\% (abra), using common random numbers. A failed leg is replaced by a street taxi at posted fare plus ten minutes of delay, and its booked fare is refunded with a 20\% penalty paid by the failing operator.
+
+\paragraph{Settlement} Under the clearing house, all legs completed in a day are reported to a central clearer that pays operators and processes refunds at a daily cutoff plus a two-day lag (T+2); each leg record independently disagrees between operator and platform with probability 0.5\%, creating a reconciliation exception. Under on-chain settlement, a leg is paid when the last leg of its trip is confirmed and the \texttt{settle} transaction is included in a 2-second block; refunds are paid after a 30-minute grace period. Settlement gas per trip is computed from the measured EVM gas model (Section~\ref{sec:res:gas}).
+
+\begin{table}[t]
+\centering\small
+\caption{Main parameters. All are illustrative assumptions, not calibrated values; the last column names the data that a future calibration would need.}\label{tab:params}
+\begin{tabular}{p{5.2cm}p{4.4cm}p{3.6cm}}
+\toprule
+Parameter & Value & Future calibration source \\
+\midrule
+Trip requests per 4-h peak & 6,000 (base), 0.6--1.4$\times$ & RTA OD matrix, Nol tap data \\
+Value of time by income (AED/h) & 25 / 50 / 110 & Dubai stated-choice survey \\
+Car availability by income & 35 / 65 / 90\% & Dubai household travel survey \\
+Operator floor $\phi_m$ & metro, bus 0.6; taxi 0.8; scooter 0.7; abra 1.0 & Operator cost data \\
+Regulatory cap $c$ & 1.30 (base), 1.0--1.5 & RTA fare policy \\
+Load sensitivity $\kappa$, target $u^\ast$ & 0.8, 0.6 & --- (design choice) \\
+Negotiation rounds $R$ & 3 (base), 0--5 & --- (design choice) \\
+Leg failure rates & 0.2--5\% by mode & Operator service-level and incident data \\
+Platform fee / failure penalty & 1\% / 20\% & Commercial terms of a real scheme \\
+Clearing cycle / lag / record error & 24 h / 48 h / 0.5\% & Actual clearing-house operations \\
+Block time & 2 s & Benchmark of the chosen consensus client \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Conditions} We compare four institutional designs that share network, population, demand, failure draws and record-error draws for each seed:
+\begin{itemize}
+\item \textbf{B0} (status quo): posted fares; travellers in random arrival order within each step choose the lowest generalised-cost feasible itinerary if it beats their outside option; clearing-house settlement.
+\item \textbf{B1} (central broker): posted fares; within each step a central broker with full information processes travellers in descending order of potential surplus, a greedy approximation to welfare-maximising assignment under capacity; clearing house.
+\item \textbf{A1} (agentic, clearing house): operator quotes and negotiation as in Section~\ref{sec:design}; clearing-house settlement.
+\item \textbf{P} (proposed): A1 pricing with on-chain atomic settlement.
+\end{itemize}
+A1 and P differ only in settlement, so mobility outcomes are identical between them by construction; B0 and A1 differ only in pricing. This lets us attribute each effect to one institution.
+
+\paragraph{Metrics} MaaS share (fraction of trip requests served by the platform), multimodal share, mean fare, consumer surplus per trip request ($\frac{1}{N}\sum_i (O_i-G_i)$ over served travellers, including failure costs), operator revenue (net of platform fee) and profit (revenue minus a mode-specific operating cost), welfare per trip request (consumer surplus plus operator profit, divided by $N$), negotiation rounds and messages, revenue finality (hours from leg completion to operator payment), refund latency, funds in transit (fare value multiplied by hours until final payment, per served trip), record mismatches and gas per trip.
+
+\paragraph{Experiments} E1 compares the four conditions at base demand over 20 seeds. E2 varies demand from 0.6 to 1.4 times the base for B0, B1 and P (10 seeds). E3 varies negotiation rounds $R\in\{0,1,3,5\}$ and the cap $c\in\{1.0,1.15,1.3,1.5\}$ under P (10 seeds). E4 scales all failure rates by $\{0,1,2,4\}$ for A1 and P (10 seeds). E5 measures gas on the EVM. We report means with 95\% Student-$t$ confidence intervals across seeds, and paired $t$-tests on per-seed differences, which are valid because conditions share random numbers within a seed. Each run takes under one second on a laptop; the full set of experiments takes about ten minutes.
+
+%% ===================================================================
+\section{Results}\label{sec:results}
+
+\subsection{Pricing institutions: posted fares, central broker and negotiation (E1)}
+Table~\ref{tab:main} reports E1. Under posted fares with first-come-first-served choice (B0), the platform served 48.3\% of trip requests; the remaining travellers preferred their outside option, mostly driving. The full-information central broker (B1) changed almost nothing: its paired difference from B0 was $-0.21$ percentage points in MaaS share ($\pm0.04$), $+0.02$~AED in consumer surplus per trip ($\pm0.01$) and $+0.005$~AED in welfare per trip ($\pm0.008$, $p=0.22$), with operator profit 96~AED lower per peak ($\pm29$). In this model, therefore, reordering who gets scarce capacity at fixed prices adds little, because at base demand capacity binds only for a small share of requests.
+
+Agentic negotiation (A1, P) raised the MaaS share to 61.8\%, a paired increase of 13.5 percentage points over B0 ($\pm0.18$) and 13.7 over B1. The mean fare fell from 13.24~AED to 11.47~AED, consumer surplus per trip rose by 0.33~AED ($\pm0.03$), operator revenue by 4,001~AED per peak ($\pm174$) and operator profit by 352~AED ($\pm94$). Welfare per trip rose by 0.39~AED ($\pm0.04$) relative to B0 and by 0.38~AED ($\pm0.04$) relative to B1 (all $p<0.001$, paired $t$-tests over 20 seeds). The mechanism is visible in the mode split: negotiation mainly converted marginal car users who were close to indifferent, and discounted idle taxi capacity and off-peak public-transport legs to win them, so the share of taxi-only trips rose from 35.7\% to 38.9\% while metro as main mode fell from 47.8\% to 44.2\% of served trips, even though the absolute number of metro trips rose. Negotiation was cheap in communication: most agreements were reached at quoted prices (0.42 rounds per agreement on average) with 2.69 messages per trip request. No abra itinerary was chosen in any condition, because in this stylised network the walking access and egress needed to reach the abra stations made it dominated; this reflects our coarse geometry rather than the real attractiveness of abras.
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{E1: institutional comparison at base demand (mean $\pm$ 95\% CI half-width over 20 seeds). A1 and P share pricing and therefore have identical mobility outcomes.}\label{tab:main}
+\resizebox{\textwidth}{!}{\input{tables/tab_main.tex}}
+\end{table}
+
+\subsection{Settlement institutions: clearing house vs.\ smart contract (E1)}
+Table~\ref{tab:settle} isolates settlement. Because A1 and P share pricing, every difference between them is due to settlement. With the clearing-house parameters assumed (daily cutoff, T+2), mean revenue finality for operators was 63.4~h under A1, against 0.106~h ($\approx$6.4~minutes, mostly the time until the last leg of the trip is delivered) under P. Refund latency for failed legs fell from 63.4~h to 0.50~h, which is the 30-minute grace period plus one block. Funds in transit fell from 728.3~AED$\cdot$h per served trip to 1.08~AED$\cdot$h, a reduction of more than 99\%. The clearing house generated 25.6 reconciliation exceptions per peak period under A1 (19.5 under B0), whereas the contract produced none, because the operator's confirmation \emph{is} the record; this last result holds by construction and its value lies in quantifying the workload removed rather than in demonstrating a surprising effect. These differences are driven by the assumed settlement parameters; their size scales directly with the clearing cycle and lag, which a future study should replace with the clearing cycle and operator payment terms actually applied by RTA.
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{E1: settlement metrics (mean $\pm$ 95\% CI over 20 seeds).}\label{tab:settle}
+\resizebox{\textwidth}{!}{\input{tables/tab_settle.tex}}
+\end{table}
+
+\subsection{Sensitivity to demand (E2)}
+Fig.~\ref{fig:demand} shows how the comparison changes with demand. The MaaS-share advantage of negotiation persisted at all demand levels, from 62.8\% vs.\ 48.5\% (P vs.\ B0) at 0.6$\times$ demand to 58.0\% vs.\ 47.3\% at 1.4$\times$. The welfare advantage, however, shrank as demand grew and reversed at the highest level: welfare per trip under P was 19.87~AED against 18.90 for B0 at 0.6$\times$, 19.16 against 18.75 at 1.0$\times$, 18.60 against 18.55 at 1.2$\times$, and 17.83 against 18.02 (B0) and 18.30 (B1) at 1.4$\times$. At high demand, the central broker began to outperform both other designs in welfare (by 0.12~AED at 1.2$\times$ and 0.28~AED at 1.4$\times$ relative to B0), because capacity becomes the binding constraint and allocating it to travellers with the largest surplus matters more. Negotiation, by contrast, attracts additional price-sensitive travellers who then occupy scarce capacity and add taxi traffic to congested roads. This is an important qualification: in this model agentic negotiation is most valuable when there is spare capacity to sell, and a hybrid in which a broker allocates scarce peak capacity while agents negotiate in the shoulders may dominate both.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_demand.pdf}
+\caption{E2: MaaS share and welfare per trip as demand varies (mean and 95\% CI over 10 seeds).}\label{fig:demand}
+\end{figure}
+
+\subsection{Negotiation design and price regulation (E3)}
+Table~\ref{tab:neg} and Fig.~\ref{fig:neg} decompose the effect of negotiation. With $R=0$, operators still quote load-dependent prices but never concede, so travellers accept or reject quotes. This alone gave a MaaS share of 53.1\% and welfare of 19.06--19.11~AED per trip, already above B0 (48.3\% and 18.74~AED in E1), which indicates that a substantial part of the welfare gain comes from load-dependent discounting rather than from bargaining. Adding one round of concession raised the share to 61.3--61.7\% and operator profit from about 19.6 to 22.4 thousand AED per peak (at $c=1.3$), with welfare essentially unchanged (19.16~AED), so the extra rounds mainly transfer surplus while increasing volume. Beyond one round the returns were small: moving from $R=1$ to $R=5$ raised operator profit by about 220~AED and messages per request from 2.06 to 3.22, with no change in share. The regulatory cap mattered mainly for operators: a discount-only band ($c=1.0$) kept 61.3\% of trips on the platform, against 61.7\% at $c=1.3$, but reduced operator profit by about 1,060~AED per peak at $R=1$. Caps above 1.3 were not binding in this model.
+
+\begin{table}[t]
+\centering\small
+\caption{E3: negotiation rounds $R$ and regulatory cap $c$ under P (means over 10 seeds).}\label{tab:neg}
+\input{tables/tab_neg.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_negotiation.pdf}
+\caption{E3: effect of negotiation rounds and the regulatory price cap on MaaS share and operator profit.}\label{fig:neg}
+\end{figure}
+
+\subsection{Sensitivity to leg failures (E4)}
+Fig.~\ref{fig:failure} scales all leg-failure rates. The number of failed legs per peak period rose from 0 to 118.3, 243.1 and 485.8 as the multiplier went from 0 to 1, 2 and 4, and consumer surplus per trip fell from 15.83 to 14.09~AED, identically under A1 and P, because both apply the same refund and penalty rule and differ only in timing. Under the clearing house, refund latency stayed at about 63.4~h whatever the failure rate, and funds in transit stayed at 730.5~AED$\cdot$h per trip, because refunds wait for the same cycle as payments. Under the contract, refund latency stayed at 0.50~h, and funds in transit rose from 0.97 to 1.41~AED$\cdot$h per trip as more refunds waited for the grace period. Thus, with these parameters, the settlement advantage of the contract is robust to failure rates; what failures change is the amount of money whose return the traveller has to wait for, which grows in proportion to the failure rate under a clearing house. Reconciliation exceptions under the clearing house fell slightly with more failures (from 26.0 to 23.5), simply because fewer legs were paid and recorded.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_failure.pdf}
+\caption{E4: refund latency and funds in transit as failure rates are scaled (log scale; mean and 95\% CI over 10 seeds).}\label{fig:failure}
+\end{figure}
+
+\subsection{On-chain cost and throughput (E5)}\label{sec:res:gas}
+Table~\ref{tab:gas} and Fig.~\ref{fig:gas} report gas measured on the EVM for trips with all legs delivered. Deployment cost 1,110,607 gas. A one-leg trip used 238,119 gas in total (133,798 for \texttt{bookTrip}, 47,140 for \texttt{confirmLeg} and 57,181 for \texttt{settle}); each additional leg added roughly 108 thousand gas, giving 559,630 gas for four legs. A linear fit gives \texttt{bookTrip} $\approx$ 86,041 + 47,850 per leg and \texttt{settle} $\approx$ 45,139 + 12,297 per leg. Settling a trip with at least one failed leg cost 88,550 gas on average, because refunds and penalties write more state. In the simulation, the average settled trip under P used 279,768 gas ($\pm$468), reflecting the mix of one- and multi-leg itineraries.
+
+These figures allow a back-of-envelope throughput estimate. With a 30-million-gas block every 2 seconds (both are assumptions; a permissioned client would set its own block gas limit and block time), about 107 average trips fit in a block, or roughly 54 trips per second and 4.6 million trips per day. For comparison, RTA reported 1.9 million average daily riders across public transport, shared mobility and taxis in the first half of 2026 \citep{rtaRobotaxi2026}. A single permissioned EVM chain could therefore, in principle, settle current daily volume with headroom, although peak-hour concentration, fiat ramps and the validators' hardware would need benchmarking \citep{dinh2017,croman2016}. On a permissioned chain gas has no market price; it is a proxy for computation and storage that the consortium must provision.
+
+\begin{table}[t]
+\centering\small
+\caption{E5: measured gas by number of legs (trips with all legs delivered; $n$ = number of measured trips).}\label{tab:gas}
+\input{tables/tab_gas.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\textwidth]{figures/fig_gas.pdf}
+\caption{E5: gas per trip by operation and number of legs.}\label{fig:gas}
+\end{figure}
+
+%% ===================================================================
+\section{Discussion}\label{sec:discussion}
+
+\subsection{What the results mean}
+The experiments separate two questions that are often merged in discussions of ``blockchain MaaS''. The first is whether autonomous agents should negotiate prices. In our model, bounded negotiation inside a regulator's band increased platform uptake and, at low to moderate demand, welfare and operator profit together, because operators could sell idle capacity at a discount without lowering posted fares for everyone. A full-information central broker at fixed fares did not achieve this, which suggests that the binding constraint at moderate demand is price flexibility rather than allocation. At high demand, the ordering reversed in welfare terms, and allocation mattered more. The second question is whether settlement should be on a shared ledger. Here the gains are in time, working capital, reconciliation and auditability rather than in mobility outcomes: on-chain settlement does not move a single traveller, but it shortens the time operators wait for revenue from days to minutes, makes refunds automatic, and gives the regulator a recomputable audit trail. Policymakers can therefore adopt either institution without the other, and should judge each on its own evidence.
+
+\subsection{Dubai deployment pathway}
+Dubai already has several ingredients. The Nol card system and RTA's apps provide account-based ticketing across metro, bus, tram and marine services; RTA licenses taxi and shared-mobility operators; and the autonomous transport strategy foresees robotaxis, autonomous buses and marine vessels contributing to the 2030 target \citep{rtaSDT,rtaRobotaxi2026}. A plausible pathway would start with a sandbox in which a small number of operators (for example, a robotaxi operator, an e-scooter operator and RTA's bus and marine services) settle a subset of trips on a permissioned EVM chain operated by RTA and the operators, with the contract mirroring existing Nol clearing rules, before negotiation is enabled. Negotiated pricing would then be introduced in off-peak periods, where our results suggest the largest benefit, with the cap and floor set by RTA. Because autonomous fleets are already software-dispatched, their operator agents could connect directly to dispatch systems; RTA's stated aim to apply agentic AI widely \citep{rtaGITEX2026,khaleejAI2026} would make such agents part of normal operations. Dubai's government blockchain programme \citep{digitaldubaiBC} provides an institutional reference point for operating a shared ledger, although the specific platform choice would need a separate assessment. Each of these steps would require RTA approval, an agreed sandbox scope, participating operators and a data-sharing agreement, none of which exist yet for this work.
+
+\subsection{Regulation of agent-negotiated fares}
+Negotiated fares raise questions of fairness, transparency and market power. Our design keeps the regulator in control of a price band per mode and leg, and E3 shows that this band is the main lever: it bounds both the surcharge in busy periods and the discount in idle periods. Additional safeguards could include publishing the quote function, auditing agents' concession behaviour from on-chain records, prohibiting discrimination on protected attributes (the traveller agent should reveal only trip parameters), and protecting concessionary fares (students, People of Determination, senior citizens) by keeping them outside negotiation. The interaction with public-service obligations deserves particular care: for metro and bus, negotiation should be limited to discounts, so that no traveller pays more than today's fare; in our model this corresponds to a cap of 1.0, which E3 shows still retains most of the uptake gain. Legal questions about the status of contracts concluded by software agents, and about liability when an agent errs, would need to be resolved under UAE law.
+
+\subsection{Privacy}
+A shared ledger of trips is a potential surveillance instrument. The UAE Personal Data Protection Law \citep{uaePDPL} and data-protection frameworks in other jurisdictions \citep{finck2018} favour data minimisation and purpose limitation. Our contract stores only pseudonymous wallet addresses, operator addresses, amounts and a trip identifier; it stores no origin, destination or timestamp beyond block time. In deployment, traveller wallets should be rotated per trip or derived from the Nol account under a key held by the traveller, trip identifiers should be salted hashes, and validators should be limited to licensed parties. Stronger guarantees, such as hiding amounts or unlinking trips, would require private transactions, commitments or zero-knowledge proofs \citep{bernabe2019}, at a cost in gas and complexity that we have not measured. Free-zone and DIFC data-protection regimes may also apply to some operators and would need legal review before any deployment.
+
+\subsection{Scalability and resilience}
+Two scaling questions arise. The negotiation layer is light: 2.7 messages per request in the base case, which grows linearly with the number of legs and rounds, and can be served by stateless agent endpoints. The ledger layer, by our measurements, would need on the order of $3\times10^5$ gas per trip; Section~\ref{sec:res:gas} suggests that one permissioned chain could carry current daily volume, but peak concentration and growth argue for batching (for example, settling only failed or disputed trips on-chain and netting the rest), state channels or a rollup. Resilience requires that agents fail safe: if negotiation fails or the ledger is unavailable, travellers should fall back to posted fares and conventional Nol payment, which our B0 condition represents.
+
+\subsection{Collusion and evidence}
+The contract trusts an operator's confirmation that its leg was delivered. A dishonest operator could confirm undelivered legs, or a traveller and an operator could collude. In practice, confirmations should be tied to independent evidence such as Nol tap-in/tap-out, vehicle telemetry or signed device attestations, possibly delivered through an oracle. The bond and penalty mechanism disciplines non-delivery but not false confirmation, and we leave a full incentive analysis to future work.
+
+%% ===================================================================
+\section{Limitations}\label{sec:limits}
+This study has several limitations, and its numbers should be read as evidence about mechanisms in a stylised model, not as forecasts for Dubai.
+\begin{enumerate}
+\item \textbf{Synthetic network and demand.} The twelve-zone geometry, capacities, demand volumes, value-of-time distribution, car availability and fares are illustrative. None was calibrated to RTA data, and capacities are scaled-down units. Empirical calibration and validation against real RTA operational data (an origin--destination matrix, Nol tap data, operator capacities and incident records) and a local stated-choice survey is left as future empirical work; the present results are mechanism-level evidence only.
+\item \textbf{Behavioural simplicity.} Travellers are myopic utility maximisers with a fixed functional form; there is no learning, habit, day-to-day adjustment \citep{djavadian2017} or strategic misreporting. Operator agents use a fixed quote function rather than learning or optimising, and do not compete strategically against each other.
+\item \textbf{Single-step capacity and congestion.} Capacity is checked per ten-minute step with simple offsets, buses are modelled as boarding capacity per zone, and congestion uses a single network-wide BPR term. A link-level dynamic traffic model such as MATSim \citep{horni2016} would be needed for operational conclusions.
+\item \textbf{Settlement parameters drive settlement results.} The size of the finality, refund-latency and float gains follows directly from the assumed clearing cycle, lag and record-error rate. We report them to make the trade-off concrete, not as independent findings.
+\item \textbf{Contract scope.} The contract has not been audited, does not implement privacy features, uses a regulator-controlled on-ramp rather than a real tokenised dirham, and was tested on an in-process EVM rather than a multi-node permissioned network. Gas figures are for solc 0.8.24 with the optimiser at 200 runs.
+\item \textbf{No LLM experiments.} We did not evaluate LLM-based agents. Their behaviour may differ from the heuristic agents, including in fairness and robustness; this should be studied with local models and fixed prompts.
+\item \textbf{Greedy broker.} B1 uses a greedy surplus ordering rather than an exact assignment, so it is a lower bound on what a central optimiser could achieve.
+\end{enumerate}
+
+%% ===================================================================
+\section{Conclusion}\label{sec:conclusion}
+This paper proposed and evaluated an agentic MaaS architecture in which traveller and operator agents negotiate multi-modal trips within a regulator-set price band, and a permissioned smart contract settles every multi-leg trip atomically with a tamper-evident audit trail. We implemented the contract in Solidity, verified that a Python model reproduces its behaviour exactly, measured its gas cost, and embedded it in an open agent-based model of a stylised Dubai network. Under common random numbers, negotiation raised MaaS uptake and, at low and moderate demand, both welfare and operator profit relative to posted fares and to a full-information central broker, while its welfare advantage disappeared at high demand, where allocating scarce capacity matters more. On-chain settlement did not change mobility outcomes but reduced revenue finality and refund latency from days to minutes under the assumed clearing parameters, removed reconciliation exceptions and cost roughly 0.24--0.56 million gas per trip. For Dubai, the results suggest a staged path: start with shared-ledger settlement among a few operators, introduce bounded negotiation in off-peak periods with a discount-only band for public transport, and calibrate the model with RTA data before drawing quantitative conclusions. Future work should calibrate and validate the model against real RTA operational data under a data-sharing agreement, test LLM-based agents with local models, add independent delivery evidence through oracles, evaluate privacy-preserving settlement, and study hybrid broker--negotiation designs for peak periods.
+
+%% ===================================================================
+\section*{Declarations}
+
+\paragraph{CRediT authorship contribution statement}
+\textbf{Khaled Almi'ani:} Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Writing -- original draft, Writing -- review \& editing, Visualization. %% Add co-author contributions here if co-authors are added.
+
+\paragraph{Data and code availability}
+All code (agent-based model, Solidity contract, Python contract model, tests, experiment and figure scripts) and all generated results are available at \url{https://github.com/papersC/agentic-bc-transport} under the MIT licence (Solidity 0.8.24, Python 3.13 and pinned dependencies are listed in the repository). All data used are synthetic and are generated by the released code; the script \texttt{reproduce.sh} regenerates every number, table and figure in this paper. No personal or proprietary data were used.
+
+\paragraph{Funding}
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\paragraph{Declaration of competing interest}
+The author declares that he has no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\paragraph{Ethics statement}
+This study is a computer simulation using only synthetic data generated by the released code. It involved no human participants, no personal data and no animals; ethical approval was therefore not required.
+
+\paragraph{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
+During the preparation of this work the author used Grok Bot (an AI assistant) in order to draft text, write and test code, and format references. After using this tool, the author reviewed and edited the content as needed and takes full responsibility for the content of the publication. No generative AI was used to produce any reported result; all numbers were produced by the released code.
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{references}
+\end{document}
